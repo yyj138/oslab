@@ -7,6 +7,7 @@
 """
 
 from pathlib import Path
+import sys
 
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -197,6 +198,67 @@ def three_line_table(headers, rows, widths=None, font_size=10.5):
     return t
 
 
+def code_table(rows, size=7.5):
+    """把所有关键源代码集中放在一个表格里。rows: [(说明, 代码文本), ...]"""
+    headers = ["模块与功能", "关键源代码"]
+    t = doc.add_table(rows=1 + len(rows), cols=2)
+    t.style = "Table Grid"
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    t.autofit = False
+    widths = [2.5, 13.3]
+
+    for j, h in enumerate(headers):
+        cell = t.cell(0, j)
+        cell.text = ""
+        cell.width = Cm(widths[j])
+        p = cell.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.space_before = Pt(2)
+        p.paragraph_format.space_after = Pt(2)
+        set_run(p.add_run(h), cn="黑体", size=10, bold=True)
+
+    for r_idx, (label, code) in enumerate(rows, start=1):
+        row = t.rows[r_idx]
+
+        cell = t.cell(r_idx, 0)
+        cell.text = ""
+        cell.width = Cm(widths[0])
+        p = cell.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        p.paragraph_format.space_before = Pt(3)
+        p.paragraph_format.space_after = Pt(3)
+        p.paragraph_format.line_spacing = 1.15
+        set_run(p.add_run(label), cn="宋体", size=9)
+
+        cell = t.cell(r_idx, 1)
+        cell.text = ""
+        cell.width = Cm(widths[1])
+        p = cell.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        p.paragraph_format.space_before = Pt(2)
+        p.paragraph_format.space_after = Pt(2)
+        p.paragraph_format.line_spacing = 1.0
+        pPr = p._p.get_or_add_pPr()
+        shd = OxmlElement("w:shd")
+        shd.set(qn("w:val"), "clear")
+        shd.set(qn("w:color"), "auto")
+        shd.set(qn("w:fill"), "F2F2F2")
+        pPr.append(shd)
+        lines = code.strip("\n").split("\n")
+        for i, line in enumerate(lines):
+            run = p.add_run(line if line else " ")
+            set_run(run, cn="宋体", latin="Consolas", size=size)
+            if i < len(lines) - 1:
+                run.add_break()
+
+    sp = doc.add_paragraph()
+    sp.paragraph_format.space_before = Pt(0)
+    sp.paragraph_format.space_after = Pt(0)
+    sp.paragraph_format.line_spacing = 1.0
+    set_run(sp.add_run(""), size=6)
+    return t
+
+
 def figure(path, cap, width=15.0):
     doc.add_picture(str(path), width=Cm(width))
     p = doc.paragraphs[-1]
@@ -316,17 +378,73 @@ body("（3）src/algo.c：实现六种算法函数，定义算法注册表 g_alg
      "新增算法只需实现一个同签名函数并加入注册表，主程序、CSV 导出、页框扫描与测试脚本无需改动。")
 body("（4）src/main.c：解析命令行选项并严格校验参数；构造引用串；根据算法列表依次调用算法；"
      "输出汇总表、写出 CSV；实现 --sweep 页框数扫描；随机模式使用显式 32 位 LCG，保证 Windows 与 Ubuntu 下结果一致。")
-
-body("所有算法使用统一入口：")
-code_block("""
-void (*run)(Block *blocks, int nBlocks, const int *ref, int nRef,
-            Stats *st, int verbose, int useColor, FILE *out);
-""")
+body("所有算法使用统一入口 void (*run)(Block *, int, const int *, int, Stats *, int, int, FILE *)，"
+     "由 Algo 结构体封装英文名、中文名与函数指针，主程序通过算法表即可统一调度六种算法。")
 
 h2("2. 核心数据结构")
 body("主存块结构体保存一个页框内的全部状态，不同算法只读写自己关心的字段；"
-     "统计结构体记录一次运行的总访问、命中、缺页与置换次数。关键定义如下：")
-code_block("""
+     "统计结构体记录一次运行的总访问、命中、缺页与置换次数。关键定义见表 2。")
+
+h2("3. 模拟流程")
+body("程序一次运行的步骤为：")
+body("（1）初始化默认配置：页框数 3、页面大小 1024 字节、随机种子 1、算法 all、输出逐次明细。"
+     "未给出 -r 或 -n 时载入经典引用串 7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1。")
+body("（2）解析命令行：整数参数用 strtol 完整校验，出现非数字、越界值、未知算法或未知选项时向 stderr 输出中文错误并返回 1。")
+body("（3）校验引用串：页号必须非负且小于页面数；未用 -p 指定页面数时取最大页号加 1；页框数必须在 1 到 64 之间。")
+body("（4）对每一次页面访问 t：先在块数组中查找 pageID。命中时 accesses 与 hits 加 1，并按算法需要更新 "
+     "lastTime、refBit 或 count；缺页时 accesses 与 faults 加 1，若存在空闲块则直接装入（事件记为装入空闲块），"
+     "否则按当前算法的规则选出牺牲块，replacements 加 1 后装入新页（事件记为置换）。")
+body("（5）每次访问结束后调用 print_step 输出访问序号、页号、事件、淘汰页号与各块内容；一轮运行结束后输出汇总行，"
+     "所有算法跑完后输出六算法汇总表。")
+body("（6）如指定 -c 则写出包含 algo、faults、replacements、hits、accesses、fault_rate、hit_rate 的 CSV；"
+     "在 --sweep 模式下则对页框数 frames 从 1 到页面数循环，对每种算法重新运行并输出 CSV 行。")
+body("统计口径统一为：缺页次数等于装入空闲块次数与置换次数之和；缺页率等于缺页次数除以访问次数；"
+     "命中率等于 1 减缺页率。")
+
+h2("4. 六种算法的实现要点")
+body("公共的装入函数把页号写入指定块，同时把装入时间、最近访问时间设为当前时刻，把 count 置为 1，refBit 置为 1。"
+     "命中与缺页的分支结构在六个算法中保持一致，区别只在命中时更新哪些状态，以及缺页时如何选牺牲块。")
+
+h3("（1）OPT（最佳置换算法）")
+body("缺页且无空闲块时，对每个驻留页从当前位置向后扫描引用串，记录下一次被访问的距离；"
+     "之后不再被访问的页距离记为 nRef - t。取距离最大的页淘汰；多个页距离相同时，"
+     "由于比较使用严格大于且按下标从小到大遍历，保留块下标较小者，结果确定且可复现。")
+
+h3("（2）FIFO（先进先出算法）")
+body("命中时只更新 lastTime 与 refBit，不改变 loadTime，因此页面在主存中的先后次序不受访问影响。"
+     "缺页置换时调用 block_oldest 选出 loadTime 最小的块；若有多个块装入时间相同（初始同时装入不会出现，"
+     "但作为通用规则保留），取块下标较小者。")
+
+h3("（3）LRU（最近最久未使用算法）")
+body("每次命中都把该块的 lastTime 更新为当前时刻；缺页置换时从块中选出 lastTime 最小的块。"
+     "由于所有块都处于忙状态，lastTime 最小即最长时间未被访问。")
+
+h3("（4）LFU（最少使用频率算法，拓展）")
+body("每个驻留页维护 count，命中时加 1；缺页置换时先比较 count，淘汰 count 最小者；"
+     "count 相同时比较 lastTime，淘汰最近最久未使用者；两者仍相同则保留下标较小的候选块。"
+     "页面换出后计数随之丢弃，重新装入时由 load_page 置为 1，而不是累计该页的历史访问总次数，"
+     "这样避免过去频繁访问但已换出的页长期影响判断。")
+
+h3("（5）SCR（简单时钟算法，拓展）")
+body("SCR 可以看作给 FIFO 的每一页增加一个访问位。本实现用 loadTime 维护一个按装入次序排列的队列，"
+     "而不真正移动数组元素：命中时把该页 refBit 置 1；缺页且无空闲块时反复检查队首页（loadTime 最小者），"
+     "若其 refBit 为 1，则清 0 并把 loadTime 改为当前递增的 tick，使其排到队尾获得第二次机会，"
+     "若为 0 则淘汰该页。明细模式下每清一个访问位就输出一条箭头日志，因此能直观看到第二次机会的过程。")
+
+h3("（6）Clock（时钟置换算法）")
+body("Clock 与 SCR 思想相同，但组织方式不同：主存块按数组下标构成环形队列，另设扫描指针 hand。"
+     "命中时只把对应块 refBit 置 1；缺页置换时从 hand 开始循环扫描，遇到 refBit 为 1 就清 0 并后移，"
+     "遇到 0 就淘汰该块，装入新页后 hand 再后移一位。由于每轮扫描都会把访问位清 0，"
+     "最坏情况下扫描两圈必能找到牺牲块，不会死循环。")
+
+doc.add_page_break()
+h2("5. 关键源代码")
+body("上述数据结构与六种算法的核心代码统一汇总在表 2 中，所有代码均摘自最终提交版本，只在排版上做了少量缩进调整。")
+table_caption("表 2  关键源代码汇总")
+code_table([
+    (
+        "公共数据结构与算法接口（src/vm.h）",
+        """
 typedef struct {
     int pageID;          /* 驻留页号，空闲块为 -1 */
     int state;           /* BLOCK_IDLE / BLOCK_BUSY */
@@ -349,28 +467,11 @@ typedef struct {
     const char *cname;   /* 中文名，用于终端标题 */
     void (*run)(Block *, int, const int *, int, Stats *, int, int, FILE *);
 } Algo;
-""")
-
-h2("3. 模拟流程")
-body("程序一次运行的步骤为：")
-body("（1）初始化默认配置：页框数 3、页面大小 1024 字节、随机种子 1、算法 all、输出逐次明细。"
-     "未给出 -r 或 -n 时载入经典引用串 7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1。")
-body("（2）解析命令行：整数参数用 strtol 完整校验，出现非数字、越界值、未知算法或未知选项时向 stderr 输出中文错误并返回 1。")
-body("（3）校验引用串：页号必须非负且小于页面数；未用 -p 指定页面数时取最大页号加 1；页框数必须在 1 到 64 之间。")
-body("（4）对每一次页面访问 t：先在块数组中查找 pageID。命中时 accesses 与 hits 加 1，并按算法需要更新 "
-     "lastTime、refBit 或 count；缺页时 accesses 与 faults 加 1，若存在空闲块则直接装入（事件记为装入空闲块），"
-     "否则按当前算法的规则选出牺牲块，replacements 加 1 后装入新页（事件记为置换）。")
-body("（5）每次访问结束后调用 print_step 输出访问序号、页号、事件、淘汰页号与各块内容；一轮运行结束后输出汇总行，"
-     "所有算法跑完后输出六算法汇总表。")
-body("（6）如指定 -c 则写出包含 algo、faults、replacements、hits、accesses、fault_rate、hit_rate 的 CSV；"
-     "在 --sweep 模式下则对页框数 frames 从 1 到页面数循环，对每种算法重新运行并输出 CSV 行。")
-body("统计口径统一为：缺页次数等于装入空闲块次数与置换次数之和；缺页率等于缺页次数除以访问次数；"
-     "命中率等于 1 减缺页率。")
-
-h2("4. 六种算法的实现要点")
-body("公共的装入函数把页号写入指定块，同时把装入时间、最近访问时间设为当前时刻，把 count 置为 1，refBit 置为 1。"
-     "命中与缺页的分支结构在六个算法中保持一致，区别只在命中时更新哪些状态，以及缺页时如何选牺牲块：")
-code_block("""
+""",
+    ),
+    (
+        "页面装入函数 load_page（src/algo.c）",
+        """
 static void load_page(Block *b, int idx, int page, long long tick)
 {
     b[idx].pageID = page;       b[idx].state = BLOCK_BUSY;
@@ -379,13 +480,11 @@ static void load_page(Block *b, int idx, int page, long long tick)
     b[idx].count = 1;           /* LFU：换入页重新计数 */
     b[idx].refBit = 1;          /* SCR / Clock：装入后访问位置 1 */
 }
-""")
-
-h3("（1）OPT（最佳置换算法）")
-body("缺页且无空闲块时，对每个驻留页从当前位置向后扫描引用串，记录下一次被访问的距离；"
-     "之后不再被访问的页距离记为 nRef - t。取距离最大的页淘汰；多个页距离相同时，"
-     "由于比较使用严格大于且按下标从小到大遍历，保留块下标较小者，结果确定且可复现。")
-code_block("""
+""",
+    ),
+    (
+        "OPT 淘汰页选择（src/algo.c）",
+        """
 int v = 0, maxDist = -1;
 for (i = 0; i < n; i++) {
     int dist = nRef - t;              /* 之后不再出现 */
@@ -394,30 +493,28 @@ for (i = 0; i < n; i++) {
     }
     if (dist > maxDist) { maxDist = dist; v = i; }
 }
-""")
+""",
+    ),
+    (
+        "FIFO 与 LRU 淘汰页选择（src/block.c、src/algo.c）",
+        """
+/* FIFO：block_oldest 返回 loadTime 最小的块 */
+int idx = -1;
+for (i = 0; i < n; i++) {
+    if (b[i].state != BLOCK_BUSY) continue;
+    if (idx < 0 || b[i].loadTime < b[idx].loadTime) idx = i;
+}
 
-h3("（2）FIFO（先进先出算法）")
-body("命中时只更新 lastTime 与 refBit，不改变 loadTime，因此页面在主存中的先后次序不受访问影响。"
-     "缺页置换时调用 block_oldest 选出 loadTime 最小的块；若有多个块装入时间相同（初始同时装入不会出现，"
-     "但作为通用规则保留），取块下标较小者。")
-
-h3("（3）LRU（最近最久未使用算法）")
-body("每次命中都把该块的 lastTime 更新为当前时刻；缺页置换时从块中选出 lastTime 最小的块。"
-     "由于所有块都处于忙状态，lastTime 最小即最长时间未被访问。")
-
-h3("（4）LFU（最少使用频率算法，拓展）")
-body("每个驻留页维护 count，命中时加 1；缺页置换时先比较 count，淘汰 count 最小者；"
-     "count 相同时比较 lastTime，淘汰最近最久未使用者；两者仍相同则保留下标较小的候选块。"
-     "页面换出后计数随之丢弃，重新装入时由 load_page 置为 1，而不是累计该页的历史访问总次数，"
-     "这样避免过去频繁访问但已换出的页长期影响判断。LRU 与 LFU 的淘汰页选择代码对比如下：")
-code_block("""
-/* LRU：lastTime 最小者 */
-hi = 0;
+/* LRU：hi 初始为 0，取 lastTime 最小的块 */
 for (i = 1; i < n; i++)
     if (b[i].lastTime < b[hi].lastTime)
         hi = i;
-
-/* LFU：count 最小者；平局取 lastTime 最小者；再平局保留较小下标 */
+""",
+    ),
+    (
+        "LFU 淘汰页选择（src/algo.c）",
+        """
+/* count 最小者；平局取 lastTime 最小者；再平局保留较小下标 */
 hi = 0;
 for (i = 1; i < n; i++) {
     if (b[i].count < b[hi].count ||
@@ -425,14 +522,11 @@ for (i = 1; i < n; i++) {
          b[i].lastTime < b[hi].lastTime))
         hi = i;
 }
-""")
-
-h3("（5）SCR（简单时钟算法，拓展）")
-body("SCR 可以看作给 FIFO 的每一页增加一个访问位。本实现用 loadTime 维护一个按装入次序排列的队列，"
-     "而不真正移动数组元素：命中时把该页 refBit 置 1；缺页且无空闲块时反复检查队首页（loadTime 最小者），"
-     "若其 refBit 为 1，则清 0 并把 loadTime 改为当前递增的 tick，使其排到队尾获得第二次机会，"
-     "若为 0 则淘汰该页。明细模式下每清一个访问位就输出一条箭头日志，因此能直观看到第二次机会的过程。")
-code_block("""
+""",
+    ),
+    (
+        "SCR 第二次机会扫描（src/algo.c）",
+        """
 for (;;) {
     frontier = block_oldest(b, n);          /* 当前队首页 */
     if (b[frontier].refBit == 1) {
@@ -449,14 +543,11 @@ hi = frontier;
 victim = b[hi].pageID;
 st->replacements++;
 load_page(b, hi, page, ++tick);
-""")
-
-h3("（6）Clock（时钟置换算法）")
-body("Clock 与 SCR 思想相同，但组织方式不同：主存块按数组下标构成环形队列，另设扫描指针 hand。"
-     "命中时只把对应块 refBit 置 1；缺页置换时从 hand 开始循环扫描，遇到 refBit 为 1 就清 0 并后移，"
-     "遇到 0 就淘汰该块，装入新页后 hand 再后移一位。由于每轮扫描都会把访问位清 0，"
-     "最坏情况下扫描两圈必能找到牺牲块，不会死循环。")
-code_block("""
+""",
+    ),
+    (
+        "Clock 环形扫描（src/algo.c）",
+        """
 while (b[hand].refBit == 1) {
     b[hand].refBit = 0;
     if (verbose)
@@ -469,9 +560,11 @@ hand = (hand + 1) % n;
 victim = b[hi].pageID;
 st->replacements++;
 load_page(b, hi, page, ++tick);
-""")
+""",
+    ),
+])
 
-h2("5. 测试与调试")
+h2("6. 测试与调试")
 body("（1）独立交叉验证：tests/verify.py 用 Python 重新实现六种算法（Slots 列表加字典保存页号、装入时间、"
      "最近访问时间、计数与访问位），调用 vm 导出 CSV 后逐算法比对。覆盖内容有：经典样例手算值（3 页框下 OPT 9 次、"
      "FIFO 15 次、LRU 12 次缺页）、固定样例 3 页框与 1 到 8 页框扫描、四组固定种子随机串（含长度为 15、30、40、60 的情况）"
@@ -490,9 +583,9 @@ h1("五、结果与分析")
 
 h2("1. 默认样例运行结果")
 body("默认参数为 3 页框、8 个页面、页面大小 1024 字节，引用串长度为 20："
-     "7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1。程序输出六种算法的统计结果如表 2 所示。")
+     "7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1。程序输出六种算法的统计结果如表 3 所示。")
 
-table_caption("表 2  默认样例（3 页框）六种算法统计结果")
+table_caption("表 3  默认样例（3 页框）六种算法统计结果")
 three_line_table(
     ["算法", "缺页次数", "置换次数", "命中次数", "缺页率", "命中率"],
     [
@@ -507,14 +600,14 @@ three_line_table(
 )
 
 body("图 1 为 Ubuntu 虚拟机中在 VS Code 集成终端运行 ./vm -a scr 的截图（左侧为项目源码，下方为彩色逐次访问明细与汇总行），"
-     "最后一行显示访问 20 次、缺页 14 次（缺页率 70.00%）、置换 11 次、命中 6 次（命中率 30.00%），与表 2 一致。")
+     "最后一行显示访问 20 次、缺页 14 次（缺页率 70.00%）、置换 11 次、命中 6 次（命中率 30.00%），与表 3 一致。")
 figure(SCREEN / "ubuntu_vscode_scr.png", "图 1  Ubuntu 下在 VS Code 中运行 SCR 算法的逐次访问明细", 15.5)
 
 body("图 2 为同一环境中运行 ./vm -q 的截图，可以看到六种算法的汇总行和汇总表，"
      "LFU 与 SCR 两个拓展算法的结果同样列在表中。")
 figure(SCREEN / "ubuntu_vscode_summary.png", "图 2  Ubuntu 下在 VS Code 中运行 ./vm -q 得到的六算法汇总表", 15.5)
 
-body("为便于对比，图 3 将表 2 的缺页次数与缺页率绘制为柱状图。OPT 的缺页次数最少，FIFO 最多；"
+body("为便于对比，图 3 将表 3 的缺页次数与缺页率绘制为柱状图。OPT 的缺页次数最少，FIFO 最多；"
      "LRU 与 LFU 介于二者之间，LRU 为 12 次，LFU 为 11 次；SCR 与 Clock 均为 14 次。")
 figure(DOCS / "fig_compare.png", "图 3  默认样例 3 页框下六种算法缺页次数对比", 14.5)
 
@@ -549,7 +642,7 @@ body("图 5 使用更短的经典引用串 1 2 3 4 1 2 5 1 2 3 4 5（6 个页面
 figure(DOCS / "fig_belady.png", "图 5  FIFO 的 Belady 异常：3 页框缺页 9 次，4 页框缺页 10 次", 13.5)
 
 h2("4. SCR 与 Clock 的对比分析")
-body("从表 2 看，SCR 与 Clock 在默认样例上的缺页次数、置换次数、命中次数完全相同（均为缺页 14 次、置换 11 次、命中 6 次），"
+body("从表 3 看，SCR 与 Clock 在默认样例上的缺页次数、置换次数、命中次数完全相同（均为缺页 14 次、置换 11 次、命中 6 次），"
      "在页框扫描中也给出相同数据。这不是实现重复，而是因为两者遵循相同的访问位置 1、缺页检查并清 0 的规则："
      "SCR 把页面按装入次序排成队列，被清 0 的页移到队尾；Clock 把页框排成环并用指针扫描。"
      "对于允许的页框数，两者都相当于在循环地寻找第一个访问位为 0 的页。两者真正的差别体现在实现结构与明细日志上："
@@ -611,6 +704,6 @@ for r in refs:
     run = p.add_run(r)
     set_run(run, cn="宋体", size=10.5)
 
-out = DOCS / "实践报告.docx"
+out = Path(sys.argv[1]) if len(sys.argv) > 1 else DOCS / "实践报告.docx"
 doc.save(str(out))
 print("已生成:", out)
