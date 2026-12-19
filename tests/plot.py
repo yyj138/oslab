@@ -112,7 +112,7 @@ def plot_belady():
             ax.plot([x], [y], marker="o", markersize=10, markerfacecolor="none",
                     markeredgecolor="#2f6fb0", markeredgewidth=1.6)
     ax.annotate("3 页框 9 次 -> 4 页框 10 次\n出现 Belady 异常",
-                xy=(3.5, 9.5), xytext=(1.4, 11.2), fontsize=9,
+                xy=(3.45, 9.3), xytext=(1.05, 5.2), fontsize=9,
                 arrowprops=dict(arrowstyle="->", color="#2f6fb0"))
     ax.set_xticks(xs)
     ax.set_ylim(0, max(ys) + 2.5)
