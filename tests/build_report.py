@@ -318,7 +318,7 @@ p = doc.add_paragraph()
 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
 p.paragraph_format.space_before = Pt(2)
 p.paragraph_format.space_after = Pt(2)
-for text, bold in (("学号：", True), ("______________", False),
+for text, bold in (("学号：", True), ("2024611209", False),
                    ("     姓名：", True), ("易雨杰", False)):
     set_run(p.add_run(text), cn="宋体", size=10.5, bold=bold)
 
