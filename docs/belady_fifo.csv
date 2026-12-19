@@ -1,0 +1,7 @@
+frames,algo,faults,replacements,hits,accesses,fault_rate,hit_rate
+1,fifo,12,11,0,12,1.0000,0.0000
+2,fifo,12,10,0,12,1.0000,0.0000
+3,fifo,9,6,3,12,0.7500,0.2500
+4,fifo,10,6,2,12,0.8333,0.1667
+5,fifo,5,0,7,12,0.4167,0.5833
+6,fifo,5,0,7,12,0.4167,0.5833
