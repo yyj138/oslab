@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L   /* 暴露 isatty、fileno 等 POSIX 声明 */
+#endif
+
 #include "vm.h"
 #include <ctype.h>
 #include <errno.h>
