@@ -1,0 +1,15 @@
+# 编译产物（提交包中不得包含目标文件与可执行程序）
+*.o
+*.out
+*.exe
+a.out
+vm
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Office 临时文件
+~$*
