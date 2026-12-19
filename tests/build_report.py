@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""生成 docs/实践报告.docx（依赖 python-docx）。
+"""按《操作系统原理》实践报告模板生成 docs/实践报告.docx（依赖 python-docx）。
 
 用法:
-    python tests/build_report.py
+    python tests/build_report.py [输出文件路径]
 """
 
 from pathlib import Path
@@ -19,20 +19,43 @@ from docx.shared import Cm, Pt
 BASE = Path(__file__).resolve().parent.parent
 DOCS = BASE / "docs"
 SCREEN = DOCS / "screenshots"
+SEP_TEXT = "-" * 139
 
 doc = Document()
 
-# ---------- 页面设置 ----------
+# ---------- 页面设置（与模板一致：上下 2.54cm，左右 1.91cm） ----------
 sec = doc.sections[0]
 sec.page_width = Cm(21.0)
 sec.page_height = Cm(29.7)
 sec.top_margin = Cm(2.54)
 sec.bottom_margin = Cm(2.54)
-sec.left_margin = Cm(2.54)
-sec.right_margin = Cm(2.54)
+sec.left_margin = Cm(1.91)
+sec.right_margin = Cm(1.91)
 
 
-def set_run(run, cn="宋体", latin="Times New Roman", size=12, bold=False):
+def add_page_number(section):
+    """页脚居中显示页码，与模板一致。"""
+    p = section.footer.paragraphs[0]
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run = p.add_run()
+    set_run(run, size=10.5)
+
+    fld_begin = OxmlElement("w:fldChar")
+    fld_begin.set(qn("w:fldCharType"), "begin")
+    instr = OxmlElement("w:instrText")
+    instr.set(qn("xml:space"), "preserve")
+    instr.text = " PAGE   \\* MERGEFORMAT "
+    fld_sep = OxmlElement("w:fldChar")
+    fld_sep.set(qn("w:fldCharType"), "separate")
+    num = OxmlElement("w:t")
+    num.text = "1"
+    fld_end = OxmlElement("w:fldChar")
+    fld_end.set(qn("w:fldCharType"), "end")
+    for el in (fld_begin, instr, fld_sep, num, fld_end):
+        run._r.append(el)
+
+
+def set_run(run, cn="宋体", latin="Times New Roman", size=10.5, bold=False):
     run.font.name = latin
     run.font.size = Pt(size)
     run.font.bold = bold
@@ -46,12 +69,13 @@ def set_run(run, cn="宋体", latin="Times New Roman", size=12, bold=False):
     rFonts.set(qn("w:eastAsia"), cn)
 
 
-def body(text, indent=True, size=12, bold=False, cn="宋体", align=None):
+def body(text, indent=True, size=10.5, bold=False, cn="宋体", align=None,
+         space_before=0, space_after=0):
     p = doc.add_paragraph()
     pf = p.paragraph_format
-    pf.line_spacing = 1.5
-    pf.space_before = Pt(0)
-    pf.space_after = Pt(0)
+    pf.line_spacing = 1.4
+    pf.space_before = Pt(space_before)
+    pf.space_after = Pt(space_after)
     if indent:
         pf.first_line_indent = Pt(size * 2)
     if align is not None:
@@ -61,43 +85,59 @@ def body(text, indent=True, size=12, bold=False, cn="宋体", align=None):
     return p
 
 
-def h1(text):
-    p = doc.add_paragraph()
-    pf = p.paragraph_format
-    pf.line_spacing = 1.5
-    pf.space_before = Pt(12)
-    pf.space_after = Pt(6)
-    pf.keep_with_next = True
-    run = p.add_run(text)
-    set_run(run, cn="黑体", latin="Times New Roman", size=16, bold=True)
-    return p
-
-
 def h2(text):
     p = doc.add_paragraph()
     pf = p.paragraph_format
-    pf.line_spacing = 1.5
+    pf.line_spacing = 1.4
     pf.space_before = Pt(6)
-    pf.space_after = Pt(3)
+    pf.space_after = Pt(2)
     pf.keep_with_next = True
     run = p.add_run(text)
-    set_run(run, cn="黑体", latin="Times New Roman", size=14, bold=True)
+    set_run(run, cn="宋体", size=11, bold=True)
     return p
 
 
 def h3(text):
     p = doc.add_paragraph()
     pf = p.paragraph_format
-    pf.line_spacing = 1.5
+    pf.line_spacing = 1.4
     pf.space_before = Pt(3)
     pf.space_after = Pt(0)
     pf.keep_with_next = True
     run = p.add_run(text)
-    set_run(run, cn="黑体", latin="Times New Roman", size=12, bold=True)
+    set_run(run, cn="宋体", size=10.5, bold=True)
     return p
 
 
-def code_block(text, size=8.5):
+def section_label(label, value=None):
+    """模板中的一级栏目标题，如“名称：”“目标：”，宋体加粗。"""
+    p = doc.add_paragraph()
+    pf = p.paragraph_format
+    pf.line_spacing = 1.4
+    pf.space_before = Pt(8)
+    pf.space_after = Pt(2)
+    if value is None:
+        pf.keep_with_next = True
+    r1 = p.add_run(label)
+    set_run(r1, cn="宋体", size=10.5, bold=True)
+    if value is not None:
+        r2 = p.add_run(value)
+        set_run(r2, cn="宋体", size=10.5, bold=False)
+    return p
+
+
+def separator():
+    p = doc.add_paragraph()
+    pf = p.paragraph_format
+    pf.line_spacing = 1.0
+    pf.space_before = Pt(4)
+    pf.space_after = Pt(4)
+    run = p.add_run(SEP_TEXT)
+    set_run(run, cn="宋体", size=10.5)
+    return p
+
+
+def code_block(text, size=8.0):
     lines = text.strip("\n").split("\n")
     p = doc.add_paragraph()
     pf = p.paragraph_format
@@ -129,7 +169,7 @@ def caption(text):
     pf.space_before = Pt(2)
     pf.space_after = Pt(6)
     run = p.add_run(text)
-    set_run(run, cn="宋体", size=10.5)
+    set_run(run, cn="宋体", size=9.5)
     return p
 
 
@@ -142,7 +182,7 @@ def table_caption(text):
     pf.space_after = Pt(2)
     pf.keep_with_next = True
     run = p.add_run(text)
-    set_run(run, cn="宋体", size=10.5)
+    set_run(run, cn="宋体", size=9.5)
     return p
 
 
@@ -155,10 +195,10 @@ def _border(el, edge, val="single", sz="12"):
     el.append(b)
 
 
-def three_line_table(headers, rows, widths=None, font_size=10.5):
+def three_line_table(headers, rows, widths=None, font_size=9.5):
     t = doc.add_table(rows=1 + len(rows), cols=len(headers))
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
-    t.autofit = True
+    t.autofit = False
 
     tblPr = t._tbl.tblPr
     borders = OxmlElement("w:tblBorders")
@@ -188,24 +228,22 @@ def three_line_table(headers, rows, widths=None, font_size=10.5):
                 tcb = OxmlElement("w:tcBorders")
                 _border(tcb, "bottom", "single", "6")
                 tcPr.append(tcb)
-    # 表格后留一点间距
     sp = doc.add_paragraph()
     sp.paragraph_format.space_before = Pt(0)
     sp.paragraph_format.space_after = Pt(0)
     sp.paragraph_format.line_spacing = 1.0
-    r = sp.add_run("")
-    set_run(r, size=6)
+    set_run(sp.add_run(""), size=6)
     return t
 
 
-def code_table(rows, size=7.5):
+def code_table(rows, size=7.8):
     """把所有关键源代码集中放在一个表格里。rows: [(说明, 代码文本), ...]"""
     headers = ["模块与功能", "关键源代码"]
     t = doc.add_table(rows=1 + len(rows), cols=2)
     t.style = "Table Grid"
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     t.autofit = False
-    widths = [2.5, 13.3]
+    widths = [2.6, 14.2]
 
     for j, h in enumerate(headers):
         cell = t.cell(0, j)
@@ -215,11 +253,9 @@ def code_table(rows, size=7.5):
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.space_before = Pt(2)
         p.paragraph_format.space_after = Pt(2)
-        set_run(p.add_run(h), cn="黑体", size=10, bold=True)
+        set_run(p.add_run(h), cn="黑体", size=9.5, bold=True)
 
     for r_idx, (label, code) in enumerate(rows, start=1):
-        row = t.rows[r_idx]
-
         cell = t.cell(r_idx, 0)
         cell.text = ""
         cell.width = Cm(widths[0])
@@ -228,7 +264,7 @@ def code_table(rows, size=7.5):
         p.paragraph_format.space_before = Pt(3)
         p.paragraph_format.space_after = Pt(3)
         p.paragraph_format.line_spacing = 1.15
-        set_run(p.add_run(label), cn="宋体", size=9)
+        set_run(p.add_run(label), cn="宋体", size=8.5)
 
         cell = t.cell(r_idx, 1)
         cell.text = ""
@@ -259,7 +295,7 @@ def code_table(rows, size=7.5):
     return t
 
 
-def figure(path, cap, width=15.0):
+def figure(path, cap, width=15.5):
     doc.add_picture(str(path), width=Cm(width))
     p = doc.paragraphs[-1]
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -269,54 +305,34 @@ def figure(path, cap, width=15.0):
     caption(cap)
 
 
-# ==================== 封面 ====================
-for _ in range(3):
-    doc.add_paragraph()
+# ==================== 页眉信息（与模板一致） ====================
+add_page_number(sec)
 
 p = doc.add_paragraph()
 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-p.paragraph_format.space_after = Pt(12)
-set_run(p.add_run("汕头大学"), cn="黑体", size=26, bold=True)
+p.paragraph_format.space_after = Pt(6)
+set_run(p.add_run("2026~2027学年 秋季学期 《操作系统原理》实践报告"),
+        cn="宋体", size=14, bold=True)
 
 p = doc.add_paragraph()
 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-p.paragraph_format.space_after = Pt(30)
-set_run(p.add_run("《操作系统原理》三级项目实践报告"), cn="黑体", size=18, bold=True)
+p.paragraph_format.space_before = Pt(2)
+p.paragraph_format.space_after = Pt(2)
+for text, bold in (("学号：", True), ("______________", False),
+                   ("     姓名：", True), ("易雨杰", False)):
+    set_run(p.add_run(text), cn="宋体", size=10.5, bold=bold)
 
-info_rows = [
-    ("题    目", "模拟实现请求分页虚存页面置换算法（含 LFU、SCR 拓展）"),
-    ("姓    名", "易雨杰"),
-    ("学    号", "＿＿＿＿＿＿＿＿＿＿"),
-    ("专业年级", "计算机科学与技术  2024 级"),
-    ("日    期", "2026 年 12 月"),
-]
-info = doc.add_table(rows=len(info_rows), cols=2)
-info.alignment = WD_TABLE_ALIGNMENT.CENTER
-for i, (k, v) in enumerate(info_rows):
-    for j, text in enumerate((k, v)):
-        cell = info.cell(i, j)
-        cell.width = Cm(3.2 if j == 0 else 11.8)
-        cell.text = ""
-        p = cell.paragraphs[0]
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER if j == 0 else WD_ALIGN_PARAGRAPH.LEFT
-        p.paragraph_format.line_spacing = 1.6
-        p.paragraph_format.space_before = Pt(4)
-        p.paragraph_format.space_after = Pt(4)
-        run = p.add_run(text)
-        set_run(run, cn="宋体", size=13, bold=(j == 0))
+separator()
 
-doc.add_page_break()
-
-# ==================== 一、名称 ====================
-h1("一、名称")
-body("模拟实现请求分页虚存页面置换算法（含 LFU、SCR 拓展）。")
+# ==================== 名称 ====================
+section_label("名称：", "模拟实现请求分页虚存页面置换算法（含 LFU、SCR 拓展）")
 body("题目来源：费翔林主编《Linux 操作系统实验教程》第 6 章实验 2（第 171-180 页）。"
      "在教材给出的请求分页存储管理模拟框架基础上，完成 OPT、FIFO、LRU、Clock 四种基本页面置换算法，"
      "并拓展实现原书主函数未调用的 LFU（最少使用频率）与 SCR（简单时钟）算法，"
      "最终形成一个可在 Ubuntu 下用 make 编译、在 Windows 下用 gcc 编译运行的命令行模拟程序 vm。")
 
-# ==================== 二、目标 ====================
-h1("二、目标")
+# ==================== 目标 ====================
+section_label("目标：")
 body("（1）理解请求分页虚存管理的基本原理，掌握页框、页面、缺页、置换、访问位、命中率与缺页率等概念，"
      "弄清一次访存从查页、命中、缺页调入到页面淘汰的完整过程。")
 body("（2）掌握 OPT、FIFO、LRU、Clock 四种必做页面置换算法的规则、数据结构与实现方法，"
@@ -326,8 +342,8 @@ body("（3）用 C 语言实现一个结构清晰、可扩展的模拟程序：�
 body("（4）通过独立 Python 模拟程序交叉核对六种算法的结果，验证边界输入与非法参数处理，"
      "并复现 FIFO 的 Belady 异常；同时练习 Makefile、Git 版本管理与项目推进计划等工程化方法。")
 
-# ==================== 三、内容 ====================
-h1("三、内容")
+# ==================== 内容 ====================
+section_label("内容：")
 h2("1. 实验要求")
 body("模拟请求分页虚拟存储管理中的页面置换过程。给定页面数、页框数、页面大小与页面引用串，"
      "按指定算法模拟每次页面访问：若所访问页已在主存则命中；否则产生缺页，有空闲块时直接装入，"
@@ -360,11 +376,13 @@ three_line_table(
         ["-w, --sweep", "页框数从 1 扫描到页面数", "不扫描"],
         ["-m, --no-color / -h, --help", "关闭 ANSI 颜色 / 显示帮助", "跟随终端"],
     ],
-    widths=[5.0, 7.2, 3.4],
+    widths=[5.2, 7.8, 4.0],
 )
 
-# ==================== 四、方法和步骤 ====================
-h1("四、方法和步骤")
+separator()
+
+# ==================== 方法和步骤 ====================
+section_label("方法和步骤（论述方法与步骤后再给出关键的源代码）：")
 
 h2("1. 总体设计")
 body("程序按职责划分为四个源文件，头文件统一声明公共数据结构、常量和函数原型，各模块之间只通过该接口交互：")
@@ -427,17 +445,17 @@ body("每个驻留页维护 count，命中时加 1；缺页置换时先比较 co
 
 h3("（5）SCR（简单时钟算法，拓展）")
 body("SCR 可以看作给 FIFO 的每一页增加一个访问位。本实现用 loadTime 维护一个按装入次序排列的队列，"
-     "而不真正移动数组元素：命中时把该页 refBit 置 1；缺页且无空闲块时反复检查队首页（loadTime 最小者），"
-     "若其 refBit 为 1，则清 0 并把 loadTime 改为当前递增的 tick，使其排到队尾获得第二次机会，"
-     "若为 0 则淘汰该页。明细模式下每清一个访问位就输出一条箭头日志，因此能直观看到第二次机会的过程。")
+     "而不真正移动数组元素：命中时更新该页的 lastTime 并把 refBit 置 1，排队位置仍由 loadTime 决定；"
+     "缺页且无空闲块时反复检查队首页（loadTime 最小者），若其 refBit 为 1，则清 0 并把 loadTime 改为当前递增的 tick，"
+     "使其排到队尾获得第二次机会，若为 0 则淘汰该页。明细模式下每清一个访问位就输出一条箭头日志，"
+     "因此能直观看到第二次机会的过程。")
 
 h3("（6）Clock（时钟置换算法）")
 body("Clock 与 SCR 思想相同，但组织方式不同：主存块按数组下标构成环形队列，另设扫描指针 hand。"
-     "命中时只把对应块 refBit 置 1；缺页置换时从 hand 开始循环扫描，遇到 refBit 为 1 就清 0 并后移，"
-     "遇到 0 就淘汰该块，装入新页后 hand 再后移一位。由于每轮扫描都会把访问位清 0，"
-     "最坏情况下扫描两圈必能找到牺牲块，不会死循环。")
+     "命中时把对应块 refBit 置 1（同时更新 lastTime，但淘汰扫描只看 refBit）；缺页置换时从 hand 开始循环扫描，"
+     "遇到 refBit 为 1 就清 0 并后移，遇到 0 就淘汰该块，装入新页后 hand 再后移一位。"
+     "由于每轮扫描都会把访问位清 0，最坏情况下扫描两圈必能找到牺牲块，不会死循环。")
 
-doc.add_page_break()
 h2("5. 关键源代码")
 body("上述数据结构与六种算法的核心代码统一汇总在表 2 中，所有代码均摘自最终提交版本，只在排版上做了少量缩进调整。")
 table_caption("表 2  关键源代码汇总")
@@ -565,7 +583,7 @@ load_page(b, hi, page, ++tick);
 ])
 
 h2("6. 测试与调试")
-body("（1）独立交叉验证：tests/verify.py 用 Python 重新实现六种算法（Slots 列表加字典保存页号、装入时间、"
+body("（1）独立交叉验证：tests/verify.py 用 Python 重新实现六种算法（slots 列表加字典保存页号、装入时间、"
      "最近访问时间、计数与访问位），调用 vm 导出 CSV 后逐算法比对。覆盖内容有：经典样例手算值（3 页框下 OPT 9 次、"
      "FIFO 15 次、LRU 12 次缺页）、固定样例 3 页框与 1 到 8 页框扫描、四组固定种子随机串（含长度为 15、30、40、60 的情况）"
      "及其扫描、边界用例（frames=1、frames=pages、frames>pages、单页重复串）以及 8 组非法参数。")
@@ -578,8 +596,10 @@ body("（3）Ubuntu 编译问题：使用 -std=c99 时 glibc 隐藏 fileno、isa
 body("（4）运行方式：Ubuntu 虚拟机中通过 GitHub 仓库 clone 项目到 ~/操作系统/三级项目，用 VS Code 打开文件夹，"
      "在集成终端执行 ./vm 即可看到彩色结果；Makefile 统一管理 build/*.o 与 vm 的生成与清理。")
 
-# ==================== 五、结果与分析 ====================
-h1("五、结果与分析")
+separator()
+
+# ==================== 结果与分析 ====================
+section_label("结果与分析：")
 
 h2("1. 默认样例运行结果")
 body("默认参数为 3 页框、8 个页面、页面大小 1024 字节，引用串长度为 20："
@@ -596,30 +616,30 @@ three_line_table(
         ["SCR", "14", "11", "6", "70.00%", "30.00%"],
         ["Clock", "14", "11", "6", "70.00%", "30.00%"],
     ],
-    widths=[2.2, 2.4, 2.4, 2.4, 2.4, 2.4],
+    widths=[2.4, 2.9, 2.9, 2.9, 2.9, 2.9],
 )
 
 body("图 1 为 Ubuntu 虚拟机中在 VS Code 集成终端运行 ./vm -a scr 的截图（左侧为项目源码，下方为彩色逐次访问明细与汇总行），"
      "最后一行显示访问 20 次、缺页 14 次（缺页率 70.00%）、置换 11 次、命中 6 次（命中率 30.00%），与表 3 一致。")
-figure(SCREEN / "ubuntu_vscode_scr.png", "图 1  Ubuntu 下在 VS Code 中运行 SCR 算法的逐次访问明细", 15.5)
+figure(SCREEN / "ubuntu_vscode_scr.png", "图 1  Ubuntu 下在 VS Code 中运行 SCR 算法的逐次访问明细", 14.2)
 
 body("图 2 为同一环境中运行 ./vm -q 的截图，可以看到六种算法的汇总行和汇总表，"
      "LFU 与 SCR 两个拓展算法的结果同样列在表中。")
-figure(SCREEN / "ubuntu_vscode_summary.png", "图 2  Ubuntu 下在 VS Code 中运行 ./vm -q 得到的六算法汇总表", 15.5)
+figure(SCREEN / "ubuntu_vscode_summary.png", "图 2  Ubuntu 下在 VS Code 中运行 ./vm -q 得到的六算法汇总表", 14.2)
 
 body("为便于对比，图 3 将表 3 的缺页次数与缺页率绘制为柱状图。OPT 的缺页次数最少，FIFO 最多；"
      "LRU 与 LFU 介于二者之间，LRU 为 12 次，LFU 为 11 次；SCR 与 Clock 均为 14 次。")
-figure(DOCS / "fig_compare.png", "图 3  默认样例 3 页框下六种算法缺页次数对比", 14.5)
+figure(DOCS / "fig_compare.png", "图 3  默认样例 3 页框下六种算法缺页次数对比", 15.5)
 
 h2("2. 结果正确性核对")
 body("对必做算法，经典样例在 3 页框下的教材手算值为 OPT 9 次缺页、FIFO 15 次缺页、LRU 12 次缺页，程序输出与之一致；"
-     "同时 OPT 的缺页次数是六种算法中最少的，符合其“不可实现的理论最优算法”的性质；"
+     "同时 OPT 的缺页次数是六种算法中最少的，符合其“需要预知未来的理论最优算法”的性质；"
      "FIFO 只按装入先后淘汰，完全忽略访问的局部性，在该串上缺页率最高（75%）。")
 body("对拓展算法，LFU 在同一引用串上缺页 11 次、缺页率 55%，优于 LRU：该串前段 2、3、0 等页反复出现，"
      "访问计数容易把它们保留在主存中。但 LFU 并不总是优于 LRU，若早期高频页在后期不再使用，"
      "其计数仍很高，会挤占新页；实现中把计数限定在驻留期间并将平局交给 LRU 处理，缓解了这一问题。"
      "SCR 与 Clock 在该串上缺页均为 14 次：两种算法都用访问位记录近期被访问过的页，"
-     "本质都是对 LRU 的近似，而 8 个页框中只有 3 个页框且引用串较长，第二次机会带来的改善有限，"
+     "本质都是对 LRU 的近似，而页面数为 8 却只有 3 个页框且引用串较长，第二次机会带来的改善有限，"
      "因此缺页率高于能精确记录最近访问次序的 LRU。")
 body("程序在 Ubuntu（gcc 15.2）与 Windows（MinGW gcc 8.1）两端均运行 tests/verify.py 并输出“全部通过”，"
      "说明六种算法在固定样例、随机串、页框扫描和边界情况下都与独立 Python 模拟一致；"
@@ -632,26 +652,30 @@ body("图 4 是固定样例在页框数 1 到 8 变化时六种算法缺页率�
      "随着页框数增加，大部分算法的缺页率下降，但并非严格单调：在本样例的扫描中，"
      "FIFO 从 3 页框的 9 次缺页上升为 4 页框的 10 次，已表现出反常；LRU 在 2 页框时为 17 次缺页，"
      "比 2 页框下的 FIFO（15 次）还多，说明算法之间的优劣依赖具体引用串的局部性结构。")
-figure(DOCS / "fig_sweep.png", "图 4  固定样例在不同页框数下的缺页率变化", 14.5)
+figure(DOCS / "fig_sweep.png", "图 4  固定样例在不同页框数下的缺页率变化", 15.5)
 
 body("图 5 使用更短的经典引用串 1 2 3 4 1 2 5 1 2 3 4 5（6 个页面）单独复现 FIFO 的 Belady 异常："
      "3 页框时缺页 9 次，4 页框时反而缺页 10 次，5 页框和 6 页框时降为 5 次。数据来自 docs/belady_fifo.csv，"
      "对应命令为 ./vm -r \"1 2 3 4 1 2 5 1 2 3 4 5\" -p 6 -a fifo -w -m。这与理论结论一致："
      "FIFO 不满足栈式算法性质，增加页框可能换出将要被访问的页，从而产生更多缺页；"
-     "OPT 与 LRU 属于栈式算法，不会出现这种现象。")
-figure(DOCS / "fig_belady.png", "图 5  FIFO 的 Belady 异常：3 页框缺页 9 次，4 页框缺页 10 次", 13.5)
+     "OPT 是理论最优算法，页框数增加时缺页次数不会上升；LRU 满足栈式算法的包含性质，也不会出现这种现象。")
+figure(DOCS / "fig_belady.png", "图 5  FIFO 的 Belady 异常：3 页框缺页 9 次，4 页框缺页 10 次", 14.5)
 
 h2("4. SCR 与 Clock 的对比分析")
-body("从表 3 看，SCR 与 Clock 在默认样例上的缺页次数、置换次数、命中次数完全相同（均为缺页 14 次、置换 11 次、命中 6 次），"
-     "在页框扫描中也给出相同数据。这不是实现重复，而是因为两者遵循相同的访问位置 1、缺页检查并清 0 的规则："
-     "SCR 把页面按装入次序排成队列，被清 0 的页移到队尾；Clock 把页框排成环并用指针扫描。"
-     "对于允许的页框数，两者都相当于在循环地寻找第一个访问位为 0 的页。两者真正的差别体现在实现结构与明细日志上："
-     "SCR 的日志说明“某页被清 0 并给第二次机会”，Clock 的日志说明“指针扫描到某页并后移”，"
-     "对同一访问序列扫描过程中经过的页面顺序也略有差异。把两者都实现出来，有助于看清简单时钟算法与经典 Clock 算法的等价性条件，"
-     "而不是把教材中两个名字当成两种互不相关的算法。")
+body("从表 3 看，SCR 与 Clock 在默认样例上的缺页次数、置换次数、命中次数完全相同（均为缺页 14 次、置换 11 次、"
+     "命中 6 次），在页框扫描中也给出相同数据。这不是实现重复，而是因为两者遵循相同的规则：访问位置 1，"
+     "缺页时循环检查访问位，为 1 则清 0 跳过，为 0 则淘汰。SCR 用 loadTime 维护一个按装入次序排列的队列，"
+     "被清 0 的页移到队尾；Clock 将页框排成环并维护扫描指针 hand。按本实现的输出统计，"
+     "默认样例中两者共清 0 16 次，被清 0 的页面顺序也完全一致（7、0、1、0、2、0、3、3、4、2、2、0、3、1、2、0）。"
+     "可见在页框数固定时两者行为等价，差别主要在数据结构与日志表述：SCR 用队列和装入时间维护次序，"
+     "日志说明某页被清 0 并给第二次机会；Clock 用环形数组与指针，日志说明指针扫描到某页并后移。"
+     "把两者都实现出来，有助于看清简单时钟算法与经典 Clock 算法的等价关系，"
+     "而不是把教材中两个名字当成互不相关的算法。")
 
-# ==================== 六、感想 ====================
-h1("六、感想")
+separator()
+
+# ==================== 感想 ====================
+section_label("感想：")
 body("这次三级项目从选题、写代码、调试验证到写报告，完整走了一遍一个小型工程的生命周期。"
      "最直接的收获是对“请求分页、缺页中断、页面置换”这些课本名词有了具体的代码印象："
      "以前做题时只是按表格一步步画，真正写程序时才意识到，算法之间的差别其实就落在命中时改哪个字段、"
@@ -669,8 +693,8 @@ body("SCR 是原书主函数没有调用的拓展算法，最初我不清楚它�
      "按照先队首页检查、访问位为 1 就清 0 并移到队尾、为 0 就淘汰的规则写出循环后，"
      "再用 VS Code 看逐行日志，看到某个页被打上“清 0 并给第二次机会”的提示、过几轮又被换出，"
      "才真正理解访问位是如何近似“最近是否被访问”的。把它们跑在同一组数据上，"
-     "两者缺页次数相同而扫描日志不同，这个发现比单纯背规则更有意思，也让我意识到实现时可以抓住算法的等价本质，"
-     "而不是死记两个名字。")
+     "两者缺页次数相同，清 0 日志的页面顺序也一致，但日志措辞与内部结构不同，"
+     "这个发现比单纯背规则更有意思，也让我意识到实现时可以抓住算法的等价本质，而不是死记两个名字。")
 
 body("工程习惯上的收获同样明显。六种算法共用一个函数签名和一张算法表，"
      "让新增算法、导出 CSV、扫描页框数都不必复制输出和统计代码；"
@@ -680,29 +704,31 @@ body("工程习惯上的收获同样明显。六种算法共用一个函数签�
      "C 标准与 POSIX 扩展的边界、以及 #define _POSIX_C_SOURCE 的作用。")
 body("当然，本项目也有不足：OPT 需要预知未来引用串，只是理论上的参照；LFU 的计数没有随时间衰减；"
      "SCR 与 Clock 在样例上的效果接近，还可以继续做增强型 Clock、二次机会计数等改进；"
-     "真实的操作系统还要处理页表、缺页中断、磁盘换入换出和并发，模型远比赛题简单。"
+     "真实的操作系统还要处理页表、缺页中断、磁盘换入换出和并发，模型远比赛题复杂。"
      "但这些不足并不妨碍它作为一块踏板，让我对操作系统的存储管理和工程化实践更有底气。")
 
-# ==================== 七、参考文献 ====================
-h1("七、参考文献")
+separator()
+
+# ==================== 参考文献 ====================
+section_label("参考文献：")
 refs = [
-    "[1] 费翔林. Linux 操作系统实验教程[M]. 北京: 高等教育出版社, 2009: 171-180.",
-    "[2] Silberschatz A, Galvin P B, Gagne G. Operating System Concepts[M]. 10th ed. Hoboken: Wiley, 2018.",
-    "[3] Tanenbaum A S, Bos H. Modern Operating Systems[M]. 4th ed. Boston: Pearson, 2015.",
-    "[4] The Open Group. The Open Group Base Specifications Issue 7, 2018 edition (POSIX.1-2017)[EB/OL]. https://pubs.opengroup.org/onlinepubs/9699919799/.",
-    "[5] Linux man-pages project. isatty(3), fileno(3)[EB/OL]. https://man7.org/linux/man-pages/.",
+    "费翔林. Linux 操作系统实验教程[M]. 北京: 高等教育出版社, 2009: 171-180.",
+    "Silberschatz A, Galvin P B, Gagne G. Operating System Concepts[M]. 10th ed. Hoboken: Wiley, 2018.",
+    "Tanenbaum A S, Bos H. Modern Operating Systems[M]. 4th ed. Boston: Pearson, 2015.",
+    "The Open Group. The Open Group Base Specifications Issue 7, 2018 edition (POSIX.1-2017)[EB/OL]. https://pubs.opengroup.org/onlinepubs/9699919799/.",
+    "Linux man-pages project. isatty(3), fileno(3)[EB/OL]. https://man7.org/linux/man-pages/.",
 ]
-for r in refs:
+for i, ref in enumerate(refs, start=1):
     p = doc.add_paragraph()
     pf = p.paragraph_format
-    pf.line_spacing = 1.5
+    pf.line_spacing = 1.4
     pf.space_before = Pt(0)
     pf.space_after = Pt(0)
     pf.first_line_indent = Pt(0)
     pf.left_indent = Pt(21)
     pf.first_line_indent = Pt(-21)
-    run = p.add_run(r)
-    set_run(run, cn="宋体", size=10.5)
+    set_run(p.add_run("%d、" % i), cn="宋体", size=10.5, bold=True)
+    set_run(p.add_run(ref), cn="宋体", size=10.5)
 
 out = Path(sys.argv[1]) if len(sys.argv) > 1 else DOCS / "实践报告.docx"
 doc.save(str(out))
